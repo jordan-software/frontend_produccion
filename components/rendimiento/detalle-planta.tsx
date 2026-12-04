@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Apple, ArrowLeft, Percent, Scale, Sprout, TreeDeciduous } from "lucide-react";
+import { BotonReporte } from "@/components/reportes/boton-reporte";
 import { Cargando, ErrorCarga, Vacio, claseBotonSecundario, useCarga } from "@/components/ui";
 import { fechaCorta } from "@/lib/fechas";
 import { diferencia, kg, kgFruto, num, pct } from "@/lib/formato";
@@ -52,9 +53,12 @@ export function DetallePlanta({ id }: { id: number }) {
             </div>
           </div>
         </div>
-        <Link href={volver} className={claseBotonSecundario}>
-          <ArrowLeft size={15} /> Volver al lote
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <BotonReporte plantaId={r.planta.id} filtro={filtro} />
+          <Link href={volver} className={claseBotonSecundario}>
+            <ArrowLeft size={15} /> Volver al lote
+          </Link>
+        </div>
       </div>
 
       <BarraFiltros periodo={periodo} filtro={filtro} cambiar={cambiar} />

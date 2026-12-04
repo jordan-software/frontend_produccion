@@ -4,19 +4,55 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Download, FileSpreadsheet, FileText, Loader2 } from "lucide-react";
 import { useSesion } from "@/components/sesion";
 import { claseBotonSecundario, mensajeError } from "@/components/ui";
-import { cargarDatosReporte, descargar, nombreArchivo } from "@/lib/reportes/datos";
+import {
+  cargarDatosPlanta,
+  cargarDatosReporte,
+  cargarDatosTerreno,
+  descargar,
+  nombreArchivo,
+  nombreArchivoPlanta,
+  nombreArchivoTerreno,
+} from "@/lib/reportes/datos";
 import type { FiltroRendimiento } from "@/services/produccion";
 
+type Formato = "pdf" | "xlsx";
+type Alcance = "lote" | "planta" | "terreno";
+
+const TITULO: Record<Alcance, string> = {
+  planta: "Reporte de la planta",
+  lote: "Reporte del lote",
+  terreno: "Reporte general del terreno",
+};
+
 /**
- * HU05 – Descarga del reporte del lote en PDF o Excel, con el lote y el
- * período elegidos en los filtros. El archivo se arma en el navegador.
+ * HU05 – Descarga de reportes en PDF o Excel, con el período elegido en los filtros.
+ * Según la pantalla ofrece el reporte de la planta, del lote y/o de todo el terreno.
+ * El archivo se arma en el navegador.
  */
-export function BotonReporte({ loteId, filtro }: { loteId: number; filtro: FiltroRendimiento }) {
+export function BotonReporte({
+  filtro,
+  loteId,
+  plantaId,
+  terrenoId,
+}: {
+  filtro: FiltroRendimiento;
+  loteId?: number | null;
+  plantaId?: number | null;
+  terrenoId?: number | null;
+}) {
   const { perfil } = useSesion();
   const [abierto, setAbierto] = useState(false);
-  const [generando, setGenerando] = useState<"pdf" | "xlsx" | null>(null);
+  const [generando, setGenerando] = useState<{ alcance: Alcance; formato: Formato } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const caja = useRef<HTMLDivElement>(null);
+
+  const alcances = (
+    [
+      ["planta", plantaId],
+      ["lote", loteId],
+      ["terreno", terrenoId],
+    ] as [Alcance, number | null | undefined][]
+  ).filter(([, id]) => !!id) as [Alcance, number][];
 
   // Cierra el menú al hacer clic fuera o con Escape.
   useEffect(() => {
@@ -31,23 +67,36 @@ export function BotonReporte({ loteId, filtro }: { loteId: number; filtro: Filtr
     };
   }, [abierto]);
 
-  const generar = async (tipo: "pdf" | "xlsx") => {
+  const generar = async (alcance: Alcance, id: number, formato: Formato) => {
     setAbierto(false);
     setError(null);
-    setGenerando(tipo);
+    setGenerando({ alcance, formato });
+    const usuario = `${perfil.nombres} ${perfil.apellidos}`;
     try {
-      const datos = await cargarDatosReporte(loteId, filtro, `${perfil.nombres} ${perfil.apellidos}`);
-      const blob =
-        tipo === "pdf"
-          ? await (await import("@/lib/reportes/pdf")).generarPdf(datos)
-          : await (await import("@/lib/reportes/excel")).generarExcel(datos);
-      descargar(blob, nombreArchivo(datos, tipo));
+      if (alcance === "planta") {
+        const datos = await cargarDatosPlanta(id, filtro, usuario);
+        const m = await import("@/lib/reportes/planta");
+        descargar(formato === "pdf" ? await m.generarPdfPlanta(datos) : await m.generarExcelPlanta(datos), nombreArchivoPlanta(datos, formato));
+      } else if (alcance === "terreno") {
+        const datos = await cargarDatosTerreno(id, filtro, usuario);
+        const m = await import("@/lib/reportes/terreno");
+        descargar(formato === "pdf" ? await m.generarPdfTerreno(datos) : await m.generarExcelTerreno(datos), nombreArchivoTerreno(datos, formato));
+      } else {
+        const datos = await cargarDatosReporte(id, filtro, usuario);
+        const blob =
+          formato === "pdf"
+            ? await (await import("@/lib/reportes/pdf")).generarPdf(datos)
+            : await (await import("@/lib/reportes/excel")).generarExcel(datos);
+        descargar(blob, nombreArchivo(datos, formato));
+      }
     } catch (e) {
       setError(mensajeError(e));
     } finally {
       setGenerando(null);
     }
   };
+
+  if (!alcances.length) return null;
 
   return (
     <div ref={caja} className="relative">
@@ -60,36 +109,31 @@ export function BotonReporte({ loteId, filtro }: { loteId: number; filtro: Filtr
         className={claseBotonSecundario}
       >
         {generando ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
-        {generando ? `Generando ${generando === "pdf" ? "PDF" : "Excel"}…` : "Descargar reporte"}
+        {generando
+          ? `Generando ${generando.formato === "pdf" ? "PDF" : "Excel"}${alcances.length > 1 ? ` del ${generando.alcance}` : ""}…`
+          : "Descargar reporte"}
         {!generando && <ChevronDown size={14} />}
       </button>
 
       {abierto && (
-        <div role="menu" className="absolute right-0 z-20 mt-2 w-64 overflow-hidden rounded-xl border border-border bg-popover p-1 shadow-xl">
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => generar("pdf")}
-            className="flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-muted"
-          >
-            <FileText size={18} className="mt-0.5 shrink-0 text-destructive" />
-            <span>
-              <span className="block text-sm font-bold text-foreground">PDF</span>
-              <span className="block text-xs text-muted-foreground">Reporte para imprimir o adjuntar</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => generar("xlsx")}
-            className="flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-muted"
-          >
-            <FileSpreadsheet size={18} className="mt-0.5 shrink-0 text-primary" />
-            <span>
-              <span className="block text-sm font-bold text-foreground">Excel</span>
-              <span className="block text-xs text-muted-foreground">Datos en hojas para filtrar y calcular</span>
-            </span>
-          </button>
+        <div role="menu" className="absolute right-0 z-20 mt-2 w-72 overflow-hidden rounded-xl border border-border bg-popover p-1 shadow-xl">
+          {alcances.map(([alcance, id], i) => (
+            <div key={alcance} className={i > 0 ? "mt-1 border-t border-border pt-1" : undefined}>
+              {alcances.length > 1 && (
+                <p className="px-3 pt-2 pb-1 text-[11px] font-bold tracking-wide text-muted-foreground uppercase">{TITULO[alcance]}</p>
+              )}
+              <OpcionFormato
+                formato="pdf"
+                detalle={alcance === "terreno" ? "Comparación de todos los lotes" : "Reporte para imprimir o adjuntar"}
+                onClick={() => generar(alcance, id, "pdf")}
+              />
+              <OpcionFormato
+                formato="xlsx"
+                detalle="Datos en hojas para filtrar y calcular"
+                onClick={() => generar(alcance, id, "xlsx")}
+              />
+            </div>
+          ))}
         </div>
       )}
 
@@ -99,5 +143,21 @@ export function BotonReporte({ loteId, filtro }: { loteId: number; filtro: Filtr
         </p>
       )}
     </div>
+  );
+}
+
+function OpcionFormato({ formato, detalle, onClick }: { formato: Formato; detalle: string; onClick: () => void }) {
+  return (
+    <button type="button" role="menuitem" onClick={onClick} className="flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-muted">
+      {formato === "pdf" ? (
+        <FileText size={18} className="mt-0.5 shrink-0 text-destructive" />
+      ) : (
+        <FileSpreadsheet size={18} className="mt-0.5 shrink-0 text-primary" />
+      )}
+      <span>
+        <span className="block text-sm font-bold text-foreground">{formato === "pdf" ? "PDF" : "Excel"}</span>
+        <span className="block text-xs text-muted-foreground">{detalle}</span>
+      </span>
+    </button>
   );
 }

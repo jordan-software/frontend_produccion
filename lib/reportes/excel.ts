@@ -1,4 +1,3 @@
-import type { Worksheet } from "exceljs";
 import { fechaCorta, mesCorto, mesesEntre } from "@/lib/fechas";
 import {
   NOTA_ANALISIS,
@@ -9,56 +8,8 @@ import {
   textoSeveridad,
   type DatosReporte,
 } from "./datos";
+import { FMT_DIF, FMT_ENTERO, FMT_FECHA, FMT_KG, FMT_KG3, FMT_PCT, VERDE, fecha, hojaTabla, type Columna } from "./excel-base";
 import { graficoMeses, graficoPlantas, graficoSensor, type ImagenGrafico } from "./graficos";
-
-const VERDE = "FF1B4332";
-const NEUTRO = "FFF8F9FA";
-const FMT_KG = '#,##0.00 "kg"';
-const FMT_KG3 = '#,##0.000 "kg"';
-const FMT_PCT = '0.0 "%"';
-const FMT_ENTERO = "#,##0";
-const FMT_FECHA = "dd/mm/yyyy";
-
-/** «2026-10-20» → fecha de Excel (sin desfase de zona horaria). */
-const fecha = (f: string | null) => {
-  if (!f) return null;
-  const [a, m, d] = f.slice(0, 10).split("-").map(Number);
-  return new Date(Date.UTC(a, m - 1, d));
-};
-
-interface Columna {
-  titulo: string;
-  ancho: number;
-  formato?: string;
-}
-
-/** Hoja con encabezado verde, filtros, filas alternas y columnas con formato. */
-function hojaTabla(ws: Worksheet, columnas: Columna[], filas: unknown[][], filaInicio = 1) {
-  ws.columns = columnas.map((c) => ({ width: c.ancho }));
-  const cab = ws.getRow(filaInicio);
-  columnas.forEach((c, i) => {
-    const celda = cab.getCell(i + 1);
-    celda.value = c.titulo;
-    celda.font = { bold: true, color: { argb: "FFFFFFFF" } };
-    celda.fill = { type: "pattern", pattern: "solid", fgColor: { argb: VERDE } };
-    celda.alignment = { vertical: "middle", wrapText: true };
-  });
-  cab.height = 20;
-  filas.forEach((f, n) => {
-    const fila = ws.getRow(filaInicio + 1 + n);
-    f.forEach((v, i) => {
-      const celda = fila.getCell(i + 1);
-      celda.value = v as never;
-      if (columnas[i].formato) celda.numFmt = columnas[i].formato!;
-      if (n % 2 === 1) celda.fill = { type: "pattern", pattern: "solid", fgColor: { argb: NEUTRO } };
-      celda.alignment = { vertical: "top", wrapText: typeof v === "string" && v.length > 40 };
-    });
-  });
-  if (filas.length) {
-    ws.autoFilter = { from: { row: filaInicio, column: 1 }, to: { row: filaInicio + filas.length, column: columnas.length } };
-  }
-  ws.views = [{ state: "frozen", ySplit: filaInicio }];
-}
 
 /** Excel del lote: una hoja por tema para que el docente ordene, filtre y calcule. */
 export async function generarExcel(d: DatosReporte): Promise<Blob> {
@@ -174,7 +125,7 @@ export async function generarExcel(d: DatosReporte): Promise<Blob> {
       { titulo: "Peso por fruto", ancho: 14, formato: FMT_KG3 },
       { titulo: "Descarte", ancho: 10, formato: FMT_PCT },
       { titulo: "Calidad buena", ancho: 13, formato: FMT_PCT },
-      { titulo: "Vs. promedio del lote", ancho: 18, formato: '+0.0 "%";-0.0 "%";0 "%"' },
+      { titulo: "Vs. promedio del lote", ancho: 18, formato: FMT_DIF },
       { titulo: "Última cosecha", ancho: 14, formato: FMT_FECHA },
     ],
     r.plantas.map((p) => [

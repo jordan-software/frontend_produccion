@@ -15,11 +15,15 @@ export interface OpcionesGrafico {
   ancho?: number;
   /** El PDF ya tiene el título de la sección: ahí se dibuja sin título. */
   conTitulo?: boolean;
+  /** Id de la planta que va resaltada (reporte por planta); las demás se dibujan en tono suave. */
+  resaltar?: number;
 }
 
 const C = {
   verde: "#1b4332",
   dato: "#3b8a33",
+  /** Las demás plantas cuando una va resaltada (reporte por planta). */
+  datoSuave: "#b7d7b1",
   franja: "rgba(59,138,51,0.16)",
   fuera: "rgba(192,57,43,0.10)",
   texto: "#1b1d1e",
@@ -40,9 +44,13 @@ const diaCorto = (d: string) => {
   const [, n, dd] = d.split("-").map(Number);
   return `${dd} ${MESES[n - 1]}`;
 };
+/** Tope del eje Y para 4 divisiones «redondas» (30, 60, 90…), así las marcas no salen como 18 o 53 kg. */
+const PASOS = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
 const redondo = (max: number) => {
-  const p = Math.pow(10, Math.floor(Math.log10(max)));
-  return Math.ceil(max / p) * p;
+  const crudo = max / 4;
+  const p = Math.pow(10, Math.floor(Math.log10(crudo)));
+  const paso = (PASOS.find((n) => n >= crudo / p) ?? 10) * p;
+  return paso * 4;
 };
 
 // ------------------------------------------------------------------ piezas comunes
@@ -92,14 +100,14 @@ function ejeY(ctx: CanvasRenderingContext2D, x0: number, x1: number, y0: number,
     ctx.lineTo(x1, y);
     ctx.stroke();
     ctx.fillStyle = C.gris;
-    ctx.fillText(`${fmt(v, 0)} ${unidad}`, x0 - 8, y + 4);
+    ctx.fillText(`${fmt(v, Number.isInteger(v) ? 0 : 1)} ${unidad}`, x0 - 8, y + 4);
   }
   ctx.textAlign = "left";
 }
 
-function barra(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
+function barra(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color = C.dato) {
   const r = Math.min(4, w / 2, h);
-  ctx.fillStyle = C.dato;
+  ctx.fillStyle = color;
   ctx.beginPath();
   ctx.moveTo(x, y + h);
   ctx.lineTo(x, y + r);
@@ -133,18 +141,22 @@ function etiquetaLinea(ctx: CanvasRenderingContext2D, x: number, y: number, text
 
 // ------------------------------------------------------------------ 1. peso por planta
 
-/** Peso cosechado por planta (de mayor a menor) con la línea del promedio del lote. Máximo 24 plantas. */
+/**
+ * Peso cosechado por planta (de mayor a menor) con la línea del promedio del lote. Máximo 24 plantas.
+ * Con `resaltar`, esa planta va en verde oscuro y las demás en tono suave (siempre aparece, aunque no esté entre las 24).
+ */
 export function graficoPlantas(
   plantas: PlantaRendimiento[],
   promedio: number | null,
   lote: string,
-  { ancho: A = 1000, conTitulo = true }: OpcionesGrafico = {},
+  { ancho: A = 1000, conTitulo = true, resaltar }: OpcionesGrafico = {},
 ): ImagenGrafico | null {
-  const datos = plantas
-    .filter((p) => p.cosechas > 0)
-    .sort((a, b) => b.pesoKg - a.pesoKg)
-    .slice(0, 24);
+  const ordenadas = plantas.filter((p) => p.cosechas > 0).sort((a, b) => b.pesoKg - a.pesoKg);
+  const datos = ordenadas.slice(0, 24);
+  const elegida = resaltar !== undefined ? ordenadas.find((p) => p.id === resaltar) : undefined;
+  if (elegida && !datos.includes(elegida)) datos[datos.length - 1] = elegida;
   if (!datos.length) return null;
+  const colorDe = (p: PlantaRendimiento) => (resaltar === undefined ? C.dato : p.id === resaltar ? C.verde : C.datoSuave);
 
   const arriba = conTitulo ? 80 : 40;
   const H = arriba + 268 + 92;
@@ -162,22 +174,25 @@ export function graficoPlantas(
 
   const paso = (x1 - x0) / datos.length;
   const w = Math.min(paso * 0.6, 56);
+  // Con muchas plantas las etiquetas se acortan para que no se monten entre sí.
+  const compacto = paso < 62;
   datos.forEach((p, i) => {
     const bh = (p.pesoKg / max) * h;
     const x = x0 + i * paso + (paso - w) / 2;
-    barra(ctx, x, y0 + h - bh, w, bh);
+    barra(ctx, x, y0 + h - bh, w, bh, colorDe(p));
+    const esElegida = p.id === resaltar;
     ctx.textAlign = "center";
     ctx.fillStyle = C.texto;
-    ctx.font = `600 11.5px ${FUENTE}`;
-    ctx.fillText(`${fmt(p.pesoKg)} kg`, x + w / 2, y0 + h - bh - 7);
-    ctx.fillStyle = C.gris;
-    ctx.font = `400 11px ${FUENTE}`;
+    ctx.font = `${esElegida ? 800 : 600} ${compacto ? 10.5 : 11.5}px ${FUENTE}`;
+    ctx.fillText(compacto ? fmt(p.pesoKg, 0) : `${fmt(p.pesoKg)} kg`, x + w / 2, y0 + h - bh - 7);
+    ctx.fillStyle = esElegida ? C.verde : C.gris;
+    ctx.font = `${esElegida ? 800 : 400} 11px ${FUENTE}`;
     ctx.fillText(p.codigo.split("-").pop() ?? p.codigo, x + w / 2, y0 + h + 17);
     if (p.vsPromedio !== null) {
       ctx.fillStyle = p.vsPromedio < 0 ? C.rojo : C.verde;
-      ctx.font = `600 10.5px ${FUENTE}`;
-      const signo = p.vsPromedio > 0 ? "▲ +" : p.vsPromedio < 0 ? "▼ " : "";
-      ctx.fillText(`${signo}${fmt(p.vsPromedio)} %`, x + w / 2, y0 + h + 32);
+      ctx.font = `600 ${compacto ? 9.5 : 10.5}px ${FUENTE}`;
+      const signo = compacto ? (p.vsPromedio > 0 ? "+" : "") : p.vsPromedio > 0 ? "▲ +" : p.vsPromedio < 0 ? "▼ " : "";
+      ctx.fillText(compacto ? `${signo}${fmt(p.vsPromedio, 0)}%` : `${signo}${fmt(p.vsPromedio)} %`, x + w / 2, y0 + h + 32);
     }
     ctx.textAlign = "left";
   });
@@ -191,7 +206,83 @@ export function graficoPlantas(
     ctx.font = `600 12px ${FUENTE}`;
     ctx.fillText(`Promedio del lote: ${fmt(promedio)} kg`, A - 214, ly + 4);
   }
-  pie(ctx, "Debajo de cada planta: diferencia frente al promedio del lote. ▼ = produce menos que el promedio.", H);
+  pie(
+    ctx,
+    elegida
+      ? `En verde oscuro, la planta ${elegida.codigo}. Encima: kg cosechados; debajo: diferencia frente al promedio del lote.`
+      : compacto
+        ? "Encima de cada barra: kg cosechados. Debajo: diferencia frente al promedio del lote (en rojo, por debajo del promedio)."
+        : "Debajo de cada planta: diferencia frente al promedio del lote. ▼ = produce menos que el promedio.",
+    H,
+  );
+  return listo(cv, A, H);
+}
+
+// ------------------------------------------------------------------ 1b. comparación de lotes (reporte del terreno)
+
+export interface LoteGrafico {
+  codigo: string;
+  /** Peso promedio por planta con cosechas (comparable entre lotes de distinto tamaño). */
+  promedioPlantaKg: number | null;
+  pesoKg: number;
+}
+
+/** Promedio por planta de cada lote del terreno, con la línea del promedio del terreno. Máximo 20 lotes. */
+export function graficoLotes(
+  lotes: LoteGrafico[],
+  promedio: number | null,
+  terreno: string,
+  { ancho: A = 1000, conTitulo = true }: OpcionesGrafico = {},
+): ImagenGrafico | null {
+  const datos = lotes.slice(0, 20);
+  if (!datos.some((l) => l.promedioPlantaKg !== null)) return null;
+
+  const arriba = conTitulo ? 80 : 40;
+  const H = arriba + 256 + 80;
+  const { cv, ctx } = lienzo(A, H);
+  if (conTitulo) encabezado(ctx, "Promedio por planta de cada lote", `${terreno} · peso cosechado por planta con cosechas`);
+
+  const x0 = 80;
+  const x1 = A - 28;
+  const y0 = arriba;
+  const h = H - arriba - 80;
+  const max = redondo(Math.max(...datos.map((l) => l.promedioPlantaKg ?? 0), promedio ?? 0, 1) * 1.1);
+  ejeY(ctx, x0, x1, y0, h, 0, max, 4, "kg");
+
+  const paso = (x1 - x0) / datos.length;
+  const w = Math.min(paso * 0.55, 64);
+  datos.forEach((l, i) => {
+    const x = x0 + i * paso + (paso - w) / 2;
+    ctx.textAlign = "center";
+    if (l.promedioPlantaKg !== null && l.promedioPlantaKg > 0) {
+      const bh = (l.promedioPlantaKg / max) * h;
+      barra(ctx, x, y0 + h - bh, w, bh);
+      ctx.fillStyle = C.texto;
+      ctx.font = `600 11.5px ${FUENTE}`;
+      ctx.fillText(`${fmt(l.promedioPlantaKg)} kg`, x + w / 2, y0 + h - bh - 7);
+    } else {
+      ctx.fillStyle = C.gris;
+      ctx.font = `italic 400 10.5px ${FUENTE}`;
+      ctx.fillText("sin cosechas", x + w / 2, y0 + h - 7);
+    }
+    ctx.fillStyle = C.texto;
+    ctx.font = `600 11px ${FUENTE}`;
+    ctx.fillText(l.codigo, x + w / 2, y0 + h + 17);
+    ctx.fillStyle = C.gris;
+    ctx.font = `400 10.5px ${FUENTE}`;
+    ctx.fillText(`${fmt(l.pesoKg)} kg en total`, x + w / 2, y0 + h + 32);
+    ctx.textAlign = "left";
+  });
+
+  if (promedio !== null) {
+    punteada(ctx, x0, x1, y0 + h - (promedio / max) * h, C.gris);
+    const ly = arriba - 30;
+    punteada(ctx, A - 270, A - 242, ly, C.gris);
+    ctx.fillStyle = C.texto;
+    ctx.font = `600 12px ${FUENTE}`;
+    ctx.fillText(`Promedio del terreno: ${fmt(promedio)} kg`, A - 234, ly + 4);
+  }
+  pie(ctx, "Se compara el promedio por planta porque los lotes no tienen el mismo número de plantas.", H);
   return listo(cv, A, H);
 }
 

@@ -66,7 +66,7 @@ export function RendimientoLote() {
                 {r.periodo.soloValidados ? " · solo cosechas validadas" : " · cosechas registradas y validadas"}
               </p>
             </div>
-            {lote && <BotonReporte loteId={lote} filtro={filtro} />}
+            {lote && <BotonReporte loteId={lote} terrenoId={r.lote.terreno.id} filtro={filtro} />}
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

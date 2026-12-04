@@ -103,7 +103,7 @@ export function EstadoLoteVista() {
                 {fechaCorta(r.periodo.desde)} – {fechaCorta(r.periodo.hasta)}
               </p>
             </div>
-            {lote && <BotonReporte loteId={lote} filtro={filtro} />}
+            {lote && <BotonReporte loteId={lote} terrenoId={r.lote.terreno.id} filtro={filtro} />}
           </div>
 
           {/* ---------------------------------------------------- indicadores */}
